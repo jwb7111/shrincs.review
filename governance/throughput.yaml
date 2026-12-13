@@ -19,3 +19,10 @@ throughput:
     granted_by: "Rob1Ham"
     granted_at: "2026-12-13"
     expires: "2027-03-13"
+  - id: 83616987
+    login: "jwb7111"
+    profile: high-volume
+    reason: "Asked to raise the open PR limit from 50 to 200 for supervised lead-research agents: 120 open record PRs wait on limit-open-prs."
+    granted_by: "pending maintainer approval"
+    granted_at: "2026-12-13"
+    expires: "2027-03-13"
