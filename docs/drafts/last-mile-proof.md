@@ -88,7 +88,7 @@ keygen.csv rows=6 raw=bb95274a3fdcca72 lf=1aa1a27ab6921b03 sorted=265ffa708b83cc
 signatures_valid.csv rows=6 raw=d63891b6bbc7076b lf=4e18447e78f47ba9 sorted=083b4dbb670fc920 sorted_dup=2de853ad63e07cc0
 ```
 
-Result: **all 8 digest prefixes in the record reproduce.** 13 lines of Python, under a second, `replay: exact`.
+Result: **all 8 digest prefixes in the record reproduce.** 12 lines of Python, under a second, `replay: exact`.
 The raw digests also equal the two committed `.fp` files at `PIN-R1-bip-vectors`.
 
 Lesson: the record gives the procedure in prose. My first rerun, a shell pipeline, gave different duplicate
@@ -107,7 +107,7 @@ cases=250144 mismatches=0 digest=61a0c22bb85bed04
 control (carry shifted by 31 instead of 32): cases=250144 mismatches=239346
 ```
 
-The case count matches the record (144 edge pairs + 200,000 random + 50,000 sums). 35 lines, 4 seconds,
+The case count matches the record (144 edge pairs + 200,000 random + 50,000 sums). 31 lines, 4 seconds,
 `replay: exact`. Two anchors cover the reading part of the claim: in `src/crypto/p521.cpp` lines 183-253 every
 `>>` on a 128-bit value is `>> LIMB_BITS` (10 of 10), and line 72 sets `LIMB_BITS` to 58.
 
@@ -152,8 +152,8 @@ need a tolerance. The cheap microbenchmark above is the fallback when nobody reb
 
 | Task | Last step rerunnable from the merged record? | With the proposed block |
 |---|---|---|
-| Easy, GRV-000403 | yes, after working out the prose | 13-line script, exact, under 1 s |
-| Medium, GRV-000427 | no: script and seed missing | 35-line script, exact, 4 s |
+| Easy, GRV-000403 | yes, after working out the prose | 12-line script, exact, under 1 s |
+| Medium, GRV-000427 | no: script and seed missing | 31-line script, exact, 4 s |
 | Hard, GRV-000435 | partly: per-check time yes, block results no | exact part by script, time by tolerance |
 
 None of the three shows any sign of invented work. The point is that today a reviewer cannot tell that for two of
