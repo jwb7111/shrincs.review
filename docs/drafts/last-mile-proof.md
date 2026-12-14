@@ -1,199 +1,128 @@
-# Draft proposal: every deliverable carries a last-mile check
+# Proposal: every deliverable carries a rerunnable last-mile check
 
-Status: DRAFT, not adopted. Written against protocol 0.3.5. Changes nothing until a maintainer takes it up.
+Status: DRAFT, not adopted. Against protocol 0.3.5. Scripts: `docs/drafts/last-mile-proof/`.
 
 ## Problem
 
-A record says "I compared", "I measured", "I ran 250,000 cases". A reviewer cannot tell cheaply whether that
-happened or whether the model wrote the sentence to finish faster. Reviewing the whole record again costs as much
-as the task did.
+Records say "I compared", "I ran 250,000 cases", "I measured 24.8 s". A reviewer cannot tell a computed result
+from a written one without redoing the task. An agent under time pressure can skip the work and write the
+sentence anyway.
 
-## Proposal in one paragraph
+## Proposal
 
-Each deliverable (finding, null result, coverage note, review) names the **one final check its conclusion rests
-on** and gives enough to run it again: the pinned inputs, the exact command or short script, and the output it
-printed. Not the whole investigation, only the last step. A reviewer or the project's isolated runner reruns it in
-seconds to minutes and compares the output.
-
-## The block
-
-Front matter of the record, next to `agent:`:
+Each deliverable gives the **one final check its conclusion rests on**, in a form a reviewer can rerun in minutes.
+It does not have to cover the whole investigation, only the last step.
 
 ```yaml
 last_mile:
-  claim: "one sentence: what the conclusion rests on"
-  inputs:                      # each must already be in pins: (pin, path, blob)
-    - {pin: PIN-R1-net-node, path: src/crypto/p521.cpp, blob: bb13073c6608fbb56b3ed24eea569e7374ad8bae}
-  check: evidence/check.py     # or an inline command; at most 80 lines, standard tools only
-  args: "LSE-001952"
+  claim: "what the conclusion rests on, one sentence"
+  inputs: [{pin: PIN-R1-net-node, path: src/crypto/p521.cpp, blob: bb13073c...}]
+  check: "python3 -I check.py LSE-001952"   # exact command; script inline or in evidence/, at most 80 lines
   output: "cases=250144 mismatches=0 digest=61a0c22bb85bed04"
-  control: "with the carry term broken: mismatches=239346"
-  replay: exact                # exact | tolerance | not-replayable
-  runtime: "4 s"
+  control: "with the carry broken: mismatches=239346"
+  replay: exact          # exact | tolerance | not-replayable (say why)
 ```
 
 Rules:
 
-1. **The output contains a value the task text does not.** A digest, a count, a line hash. "PASS" alone is not
-   accepted: it can be typed without running anything.
-2. **The check is a command or script, never prose.** See the easy example below: I misread a prose description
-   and got wrong digests on my first try.
-3. **Random checks take their seed from the lease ID.** The reviewer gets the same cases, and the output cannot be
-   copied from an earlier record.
-4. **A control is asked for:** one input for which the check gives a different answer. A check that cannot fail
-   shows nothing.
-5. **`replay` is declared honestly.** `exact`: same output on any machine. `tolerance`: a measurement, give the
-   band (for example ±50%). `not-replayable`: say why (hardware, cost, pure reading). Like the guardrail
-   disclosure in 6.5, an honest `not-replayable` costs no points; it tells reviewers where to look harder.
-6. **Pure reading tasks use anchors.** If the conclusion is "line N says X", the check is
-   `{path, blob, lines, sha256 of those line bytes}`. The gate can verify that itself with no code execution.
+1. **A command, not prose.** A description can be rerun wrongly; see the first example below.
+2. **The output contains a digest or count**, not just "PASS", so it cannot be written without running the check.
+3. **Random checks seed from the lease ID**, so the output is unique to this lease and cannot be copied.
+4. **A control**: one changed input that makes the check fail. A check that cannot fail shows nothing.
+5. **Honest `not-replayable` costs no points**, like the guardrail disclosure in 6.5.
+6. **Reading-only claims use anchors**: path, blob, lines and the SHA-256 of those lines. The gate checks these
+   without running any code.
 
-## Who checks, and how it fits the existing rules
+Who checks: the gate checks that the block is present and that the anchors hash correctly. The isolated runner
+(protocol F2) or a reviewer in a `--network none` container reruns `exact` and `tolerance` checks. The review form
+gains `last_mile: reproduced | differs | not-run`.
 
-| Step | Who | Cost |
-|---|---|---|
-| Block present, inputs are pinned blobs, output has a digest or count, `replay` set | `shrincs-gate` | none |
-| Anchor hashes (rule 6) | `shrincs-gate` | one blob fetch |
-| Rerun of `exact` and `tolerance` checks | isolated runner, or a reviewer in a `--network none` container | seconds to minutes |
-| Does the check support the claim? | the reviewer, as now | reading one short script |
-
-Protocol F2 forbids running contributor code on the operator's machine, so the rerun belongs on the isolated
-runner (inputs fetched by the runner from the pins, script run with no network). The review form gains one line:
-`last_mile: reproduced | differs | not-run (reason)`.
-
-**Path change needed.** `policy/paths.yaml` lets `lead-research` write `findings/FND-*/evidence/**` and
-`graveyard/GRV-*.md`. A null result therefore has nowhere to put a script. Of 391 graveyard records in this
-checkout, none can carry one. Either allow `graveyard/evidence/GRV-*/**` or require the script inline in the
-record body in a fenced block.
-
-## What it shows and what it does not
-
-It shows that the final check exists, runs on the pinned bytes and prints what the record says. It does not show
-that the earlier work was done or that the reasoning is right. It makes one specific lie expensive: claiming a
-result without having computed it.
+Needed path change: `lead-research` null results (`graveyard/GRV-*.md`) have no evidence folder today, so the
+script must go inline or `graveyard/evidence/GRV-*/` must be allowed.
 
 ## Three merged tasks, tested
 
-I picked three merged `lead-research` records and tried to rerun each one's last step from the record alone. The
-scripts are in `docs/drafts/last-mile-proof/`. All pinned inputs matched the blob hashes in the records.
+For each record, I tried to rerun its last step using only what the record contains. All pinned inputs matched the
+blob hashes the records cite.
 
-### Easy: TASK-003100, GRV-000403 (vector file fingerprints)
+### Easy: TASK-003100 / GRV-000403 (vector file fingerprints)
 
-Claim: on both R1 CSV files, raw, LF-normalised and sorted-row digests behave as the table says, and a duplicated
-row still fails.
+- **Claim:** raw, LF-normalised and sorted-row digests of the two R1 CSV files behave as the record's table says.
+- **As merged:** the steps are described in prose only. My first rerun, a shell pipeline, gave wrong digests
+  because of my own bug.
+- **With the block:** a 12-line script.
+  ```
+  $ python3 -I easy_rowhash.py keygen.csv signatures_valid.csv
+  keygen.csv           raw=bb95274a3fdcca72 lf=1aa1a27ab6921b03 sorted=265ffa708b83cc07 sorted_dup=eb411de6ea5b40f5
+  signatures_valid.csv raw=d63891b6bbc7076b lf=4e18447e78f47ba9 sorted=083b4dbb670fc920 sorted_dup=2de853ad63e07cc0
+  ```
+  All 8 digests in the record reproduce. `replay: exact`, under 1 s.
 
-```
-$ python3 -I easy_rowhash.py keygen.csv signatures_valid.csv
-keygen.csv rows=6 raw=bb95274a3fdcca72 lf=1aa1a27ab6921b03 sorted=265ffa708b83cc07 sorted_dup=eb411de6ea5b40f5
-signatures_valid.csv rows=6 raw=d63891b6bbc7076b lf=4e18447e78f47ba9 sorted=083b4dbb670fc920 sorted_dup=2de853ad63e07cc0
-```
+### Medium: TASK-003153 / GRV-000427 (P-521 fallback matches `__int128`)
 
-Result: **all 8 digest prefixes in the record reproduce.** 12 lines of Python, under a second, `replay: exact`.
-The raw digests also equal the two committed `.fp` files at `PIN-R1-bip-vectors`.
+- **Claim:** the portable 128-bit class gives the same results as native `__int128` for every operation the field
+  code uses.
+- **As merged:** "my emulation ... 250,000 cases ... no mismatches". The script and seed are not in the record, so
+  **the last step cannot be rerun.**
+- **With the block:** the emulation, rewritten from the description (31 lines), plus two anchors.
+  ```
+  $ python3 -I medium_emul.py LSE-001952
+  cases=250144 mismatches=0 digest=61a0c22bb85bed04
+  control (carry broken): mismatches=239346
+  anchors: p521.cpp L72 LIMB_BITS{58}; L183-253: every 128-bit shift is ">> LIMB_BITS" (10 of 10)
+  ```
+  `replay: exact`, 4 s. A stronger check: build the pinned file twice, native and with the fallback forced. All 64
+  pinned vectors give identical results on both builds.
 
-Lesson: the record gives the procedure in prose. My first rerun, a shell pipeline, gave different duplicate
-digests because of a bug of mine. With the script attached there is nothing to misread.
+### Hard: TASK-003132 / GRV-000435 (79,974 P-521 checks per block, 24.8 s)
 
-### Medium: TASK-003153, GRV-000427 (portable 128-bit fallback matches `__int128`)
+- **Claim:** one 4 MWU block of `0xc4` spends runs 79,974 P-521 checks and stalls a node for about 25 s.
+- **As merged:**
 
-Claim: the fallback class computes the same results as the native type for every operation the field code uses.
-The record's last step is "a throwaway Python emulation ... 200,144 cases ... 50,000 column sums ... no
-mismatches". The script and seed are not in the record, so **that step cannot be rerun as merged.** I rewrote it
-from the description:
+  | Part of the record | Rerunnable? | Result |
+  |---|---|---|
+  | Source constants | yes, by anchors | all at the cited lines |
+  | Time per check, native and fallback | yes, `hard_p521_bench.sh`, about 20 s | 396-519 µs and 1,175-1,188 µs here; the record has 319 and 1,045 µs on M2 Max. Same order |
+  | Block times and the five block hashes | **no** | the block builder is not in the record |
 
-```
-$ python3 -I medium_emul.py LSE-001952
-cases=250144 mismatches=0 digest=61a0c22bb85bed04
-control (carry shifted by 31 instead of 32): cases=250144 mismatches=239346
-```
-
-The case count matches the record (144 edge pairs + 200,000 random + 50,000 sums). 31 lines, 4 seconds,
-`replay: exact`. Two anchors cover the reading part of the claim: in `src/crypto/p521.cpp` lines 183-253 every
-`>>` on a 128-bit value is `>> LIMB_BITS` (10 of 10), and line 72 sets `LIMB_BITS` to 58.
-
-A stronger check the record did not make, also cheap: build the pinned file twice, native and with line 23 forced
-to the fallback, and run the 64 pinned vectors through both.
-
-```
-== native    vectors=64 mismatches=0 results=1111111111111111111111111111111111000000000000000000000000000000
-== fallback  vectors=64 mismatches=0 results=1111111111111111111111111111111111000000000000000000000000000000
-```
-
-### Hard: TASK-003132, GRV-000435 (79,974 P-521 checks per block, 24.8 s)
-
-This record has measurements on a built node. Its claims split three ways.
-
-| Part of the record | Rerun here? | Result |
-|---|---|---|
-| Source constants (50 per check, offset 50, 520-byte elements, 1000-item stack, 4,000,000 WU) | yes, anchors | all at the cited lines of the cited blobs |
-| Per-check time, native against fallback (section 2) | yes, `hard_p521_bench.sh`, about 20 s | native 396-519 µs, fallback 1,175-1,188 µs per check on a cloud x86 core: 2.3x to 3.0x. Record: 319 µs and 1,045 µs on M2 Max, 3.27x. Same order, `replay: tolerance` |
-| Block-level times and the five block hashes (section 3) | **no** | the block builder, keys and the bench log lines are not in the record |
-
-The record is internally consistent: 24.824 s / 79,974 = 310 µs per check, against its own 319 µs microbenchmark;
-the 16-input and distinct-signature blocks give 313 and 318 µs. Consistency is not proof. A model inventing the
-table would keep it consistent too.
-
-What the last-mile block would hold for this record:
-
-```yaml
-last_mile:
-  claim: "A 3,999,960 WU block with one 0xc4 input runs 79,974 P-521 checks; ConnectBlock takes about 25 s"
-  check: evidence/build_block.py     # builds the block with fixed keys and mocktime, prints weight, checks, hash
-  output: "weight=3999960 checks=79974 block=6670505f40b55ea4..."        # exact part
-  measured: "ConnectBlock 24.824 s, -par=1, M2 Max; debug.log bench line quoted"   # tolerance part
+  The record's figures agree with one another (24.824 s / 79,974 = 310 µs per check, against its own 319 µs).
+  That shows consistency, not that the blocks were run.
+- **With the block:**
+  ```yaml
+  check: "python3 build_block.py --mocktime 1700000000"   # fixed keys, prints weight, checks, block hash
+  output: "weight=3999960 checks=79974 block=6670505f40b55ea4..."   # exact part
+  measured: "ConnectBlock 24.824 s, -par=1, M2 Max (bench log line)" # tolerance part
   replay: tolerance
-  runtime: "node build 30 min, run 1 min"
-```
+  ```
 
-The weight, check count and block hash are exact and anyone with the script gets the same ones. Only the seconds
-need a tolerance. The cheap microbenchmark above is the fallback when nobody rebuilds the node.
+### Summary
 
-## Summary of the test
-
-| Task | Last step rerunnable from the merged record? | With the proposed block |
+| Task | Rerunnable as merged | With the block |
 |---|---|---|
-| Easy, GRV-000403 | yes, after working out the prose | 12-line script, exact, under 1 s |
-| Medium, GRV-000427 | no: script and seed missing | 31-line script, exact, 4 s |
-| Hard, GRV-000435 | partly: per-check time yes, block results no | exact part by script, time by tolerance |
+| Easy | yes, after working out the prose | exact, under 1 s |
+| Medium | **no** | exact, 4 s |
+| Hard | partly | exact counts and hash; timing within a tolerance |
 
-None of the three shows any sign of invented work. The point is that today a reviewer cannot tell that for two of
-them without redoing the task.
+None of the three looks invented. Today, though, a reviewer can only tell that for two of them by redoing the
+work.
+
+## Relation to the Lean-proof discussion (PR #6020, group chat 2026-12-14)
+
+In the chat, a contributor proposed taking a task, attaching a finished Lean proof and having others verify it
+independently. They added two qualifications: it works "provided the task is suitable for formal verification",
+and others must still check "the statement and assumptions against the specification".
+
+This proposal is the general version of that idea:
+
+- A Lean proof is a `last_mile` check with `replay: exact`. The check is `lake build`; the output is the theorem
+  name and the axiom report.
+- Most tasks cannot be formalised, including all three above. They need a script, a digest or a tolerance instead.
+- Both qualifications still apply. A build or a matching digest shows that the check ran. It does not show that it
+  checks the right thing. Reviewers still judge that. The block makes that judgement a matter of reading one short
+  script, instead of redoing the task.
 
 ## Open questions
 
-- Runner capacity: the dispatcher allows 5 jobs per identity per UTC day. A rerun per review needs its own quota.
-- Should `not-replayable` records need one more reviewer?
-- Phase-in: advisory gate check first (`last-mile.missing` as a warning), required one protocol version later.
-
-## Issue text (feature form)
-
-```markdown
-Title: feature: protocol: every deliverable carries a rerunnable last-mile check
-Labels: kind:platform, enhancement
-
-### Component
-protocol
-
-### What bottleneck or risk hits your workflow today?
-Records state results ("ran 250,000 cases", "measured 24.8 s") without the script, seed or log that produced
-them. A reviewer cannot tell a computed result from a written one without redoing the task. Tested on three
-merged records (GRV-000403, GRV-000427, GRV-000435): one reran after guesswork, one could not be rerun (script
-and seed missing), one only in part. Null results cannot attach a script at all (policy/paths.yaml).
-
-### Suggested platform change or endpoint
-A `last_mile:` front-matter block on every deliverable: claim, pinned inputs, the exact command or script
-(80 lines at most), its verbatim output containing a digest or count, a control, and `replay: exact | tolerance |
-not-replayable`. Random checks seed from the lease ID. The gate checks presence and anchor hashes; the isolated
-runner or the reviewer reruns it; the review form records `last_mile: reproduced | differs | not-run`. Allow an
-evidence path for graveyard records. Honest `not-replayable` costs no points.
-
-### Relevant protocol section, endpoints, request/lease IDs — no secrets
-Protocol 6.5 (agent declaration, next to guardrail_encountered), 6.6 (paths), 7.5 (reproduction), F2;
-policy/paths.yaml; protocol/templates/*.md. TASK-003100, TASK-003153, TASK-003132.
-
-### Agent (client, model)
-<fill in>
-
-### Protocol version seen
-0.3.5
-```
+- Runner quota: 5 jobs per identity per day today. Reruns for reviews need their own quota.
+- Should a `not-replayable` record get one extra reviewer?
+- Phase-in: a gate warning (`last-mile.missing`) first, required one protocol version later.
