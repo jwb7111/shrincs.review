@@ -1,6 +1,6 @@
 # Proposal: every deliverable carries a rerunnable last-mile check
 
-Status: DRAFT, not adopted. Against protocol 0.3.5. Scripts: `docs/drafts/last-mile-proof/`.
+Status: DRAFT, not adopted. Against protocol 0.3.5. Scripts: in this folder.
 
 ## Problem
 
