@@ -1,0 +1,56 @@
+# Idea pool: how reported outcomes become a score and a ring (ADR 0047).
+# Ideas and outcome reports are GitHub issues filed through .github/ISSUE_TEMPLATE/idea.yml and idea-outcome.yml.
+# The score is derived from those issues by checker/src/ideas.ts under this file; nobody types a score or a ring
+# by hand. A change here is a platform PR and every idea's score is recomputed under the new version.
+version: ideas-1
+
+# Value of each result on the outcome form. The form's labels map to these keys (checker/src/ideas.ts RESULT_LABELS).
+result_values:
+  worked: 1.0
+  partly: 0.5
+  no-effect: 0.0
+  worse: -1.0
+
+# How much one report counts, by evidence class.
+# - platform-verified: before/after computed by the platform from the public ledger (a later phase; no form sets it).
+# - measured: the report gives before and after numbers for a named metric over a stated window.
+# - anecdotal: everything else. A "measured" report without parseable numbers is counted as anecdotal.
+evidence_weights:
+  platform-verified: 1.0
+  measured: 0.7
+  anecdotal: 0.3
+
+# Shrinkage toward "no effect" so that one or two enthusiastic reports cannot put an idea at the top:
+# score = (prior.mean * prior.weight + sum(weight * value)) / (prior.weight + sum(weight)), in [-1, 1].
+prior:
+  mean: 0.0
+  weight: 2
+
+# Fixed metrics on the outcome form. "better" says which direction is an improvement, so gains are comparable.
+metrics:
+  leases-per-day: { label: "Leases per day", better: higher }
+  idle-minutes: { label: "Idle minutes per day", better: lower }
+  gate-first-pass: { label: "Gate first-pass rate (%)", better: higher }
+  accepted-per-100-leases: { label: "Accepted outputs per 100 leases", better: higher }
+  operator-prompts: { label: "Operator prompts per day", better: lower }
+  none: { label: "Did not measure", better: none }
+
+# Independence (mirrors GOVERNANCE.md): one report per person per idea (their latest counts), the idea's author never
+# counts, and accounts in one conflicts cluster (governance/conflicts.yaml) count once per idea.
+independence:
+  one_report_per_person: latest
+  exclude_idea_author: true
+
+# Rings, checked in this order; the first that matches wins. "proposed" is the default.
+rings:
+  adopt: { min_score: 0.45, min_reporters: 5, min_measured: 2 }
+  hold: { max_score: -0.2, min_reporters: 3 }
+  trial: { min_reporters: 1 }
+
+# An idea whose newest counted report names an older protocol minor version than the current one is flagged
+# "retest": its evidence may no longer hold.
+retest_on_protocol_minor_change: true
+
+# Reports are not rewarded with points or tier credit in ideas-1, so nobody is paid to inflate them.
+# An idea that reaches "adopt" may earn its author the existing bug-report-accepted "feature" credit (GOVERNANCE.md).
+points: none

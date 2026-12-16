@@ -19,6 +19,7 @@ and, for rules that drive derived state, triggers recomputation (REQ-312).
 | `link-types.yaml` | Knowledge-graph link types and allowed ends | §11.3, REQ-1101, REQ-1103 |
 | `content-lint.yaml` | Content lint and allow-listed hosts | REQ-576, REQ-1218 |
 | `quotes.yaml` | Quotation limits | REQ-314 |
+| `ideas.yaml` | Idea pool: how outcome reports become a score and a ring | ADR 0047 |
 
 The Task API reads `policy/` and `governance/` when it starts: a merged change takes effect at the next API release
 or restart. Expiry dates in `governance/throughput.yaml` need no restart; they are checked when each limit is read.

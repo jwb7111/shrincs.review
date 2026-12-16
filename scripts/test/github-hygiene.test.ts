@@ -62,15 +62,15 @@ describe("issue and discussion forms (REQ-721, §7.3)", () => {
   it("disables blank issues", () => {
     expect(parse(readFileSync(join(GH, "ISSUE_TEMPLATE", "config.yml"), "utf8")).blank_issues_enabled).toBe(false);
   });
-  it("has the appeal, conflict, exception and platform-bug forms with their §7.3 fields, using only manifest labels", () => {
-    const want: Record<string, string[]> = { "appeal.yml": ["decision", "grounds", "evidence"], "conflict.yml": ["person", "relationship", "source"], "bug.yml": ["component", "steps", "expected", "actual"], "feature.yml": ["component", "problem", "suggestion"], "eligibility-exception.yml": ["username", "what", "why"] };
+  it("has the appeal, conflict, exception, platform-bug and idea-pool forms with their §7.3 fields, using only manifest labels", () => {
+    const want: Record<string, string[]> = { "appeal.yml": ["decision", "grounds", "evidence"], "conflict.yml": ["person", "relationship", "source"], "bug.yml": ["component", "steps", "expected", "actual"], "feature.yml": ["component", "problem", "suggestion"], "eligibility-exception.yml": ["username", "what", "why"], "idea.yml": ["problem", "idea", "how", "measure"], "idea-outcome.yml": ["idea", "result", "metric", "evidence"] };
     for (const [file, ids] of Object.entries(want)) {
       const form = parse(readFileSync(join(GH, "ISSUE_TEMPLATE", file), "utf8")) as { labels?: string[]; body: { id?: string }[] };
       const got = form.body.map((b) => b.id).filter(Boolean);
       for (const id of ids) expect(got, `${file}:${id}`).toContain(id);
       for (const l of form.labels ?? []) expect(known.has(l), `${file} label ${l}`).toBe(true);
     }
-    expect(readdirSync(join(GH, "ISSUE_TEMPLATE")).sort()).toEqual(["appeal.yml", "bug.yml", "config.yml", "conflict.yml", "eligibility-exception.yml", "feature.yml"]);
+    expect(readdirSync(join(GH, "ISSUE_TEMPLATE")).sort()).toEqual(["appeal.yml", "bug.yml", "config.yml", "conflict.yml", "eligibility-exception.yml", "feature.yml", "idea-outcome.yml", "idea.yml"]);
   });
   it("config names the sign-in App and the exception form that exist here (ADR 0019)", () => {
     const project = JSON.parse(readFileSync(join(ROOT, "config", "project.json"), "utf8")) as { githubAppName: string; exceptionTemplate: string };
