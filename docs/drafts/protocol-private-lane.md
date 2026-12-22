@@ -57,7 +57,8 @@ the same direction.
 - A batch of quick null results and a batch of slow bugs leave the same rows in all 47 database tables and the same
   snapshot, export and audit log, at four moments. The only difference is a private "answered" mark, deleted at the
   close. Left out of the comparison: the server's memory reading and the random text boundaries.
-- 8 server tests and 5 command tests pass. Clippy with warnings as errors is clean. 615 existing server tests pass.
+- 8 server tests and 5 command tests pass. Clippy with warnings as errors is clean. The 607 existing
+  server tests pass.
 - Real GitHub, on a throwaway public repository: a report from an outside account arrived as Triage. Signed out, the
   advisories page listed nothing, the report's address answered 404, and the public API data had no trace. The alert
   email's subject held only the task and lease; its body held the whole report.
