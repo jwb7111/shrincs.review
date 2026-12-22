@@ -322,9 +322,9 @@ pub fn approve_runner(ctx: &Ctx, person: i64, pr: f64, body: &Object, request_id
     })
 }
 
-const CONTROL_ACTIONS: [&str; 16] = [
+const CONTROL_ACTIONS: [&str; 17] = [
     "pause", "resume", "mode", "cap", "uncap", "redact", "flag-cluster", "unflag-cluster", "suspend", "unsuspend", "reimport", "throughput", "clear-lease-penalty",
-    "implementer-reserve", "verify-fixed", "question-review",
+    "implementer-reserve", "verify-fixed", "question-review", "private-lane-release",
 ];
 
 /// Who runs a control action: a signed-in maintainer over HTTP, or an operator actor name such as `operator:ssm` (host CLI, ADR 0030).
@@ -418,6 +418,14 @@ fn change_control(ctx: &Ctx, c: &Change) -> Res<Value> {
             let (prior, next) = if pause { ("running", "paused") } else { ("paused", "running") };
             audit(scope, Some(prior), next, Value::Null)?;
             Ok(json!({ "scope": scope }))
+        }
+        // Every private report on the library is closed: its held answers may be published.
+        "private-lane-release" => {
+            let key = text("library").filter(|k| ctx.policy.lists(&["leases", "private_lane", "pin_keys"], k));
+            let Some(key) = key else { return invalid("library: a key of policy leases.private_lane.pin_keys") };
+            set(&format!("{}{key}", crate::private_lane::RELEASE_SCOPE), &json!({ "released": true }))?;
+            audit(key, Some("held"), "released", Value::Null)?;
+            Ok(json!({ "library": key }))
         }
         "mode" => {
             let Some(mode) = text("mode").filter(|m| matches!(*m, "normal" | "degraded-no-leases")) else { return invalid("mode: normal | degraded-no-leases") };

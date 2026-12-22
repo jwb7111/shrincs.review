@@ -16,6 +16,7 @@ pub const ROUTES: &[Route] = &[
     mutation("POST", "/api/v1/leases/:id/heartbeat", Contributor, heartbeat),
     mutation("POST", "/api/v1/leases/:id/extend", Contributor, extend),
     mutation("POST", "/api/v1/leases/:id/notes", Contributor, notes),
+    mutation("POST", "/api/v1/leases/:id/answered", Contributor, answered),
     mutation("POST", "/api/v1/leases/:id/release", Contributor, release),
     mutation("POST", "/api/v1/leases/:id/sourcing-done", Contributor, sourcing_done),
     mutation("POST", "/api/v1/leases/:id/submissions", Contributor, submit),
@@ -71,6 +72,12 @@ fn extend(ctx: &Ctx, a: &Auth, body: &Object, c: &TaskRequest) -> Res<Value> {
 fn notes(ctx: &Ctx, a: &Auth, body: &Object, c: &TaskRequest) -> Res<Value> {
     validate_note_text(body)?;
     leases::post_note(ctx, a.person, c.param("id"), body, &c.request_id)
+}
+
+fn answered(ctx: &Ctx, a: &Auth, body: &Object, c: &TaskRequest) -> Res<Value> {
+    let id = c.param("id");
+    settle_lease(ctx, id, ctx.now(), None)?;
+    crate::private_lane::answered(ctx, a.person, id, body)
 }
 
 fn release(ctx: &Ctx, a: &Auth, body: &Object, c: &TaskRequest) -> Res<Value> {

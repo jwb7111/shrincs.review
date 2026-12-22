@@ -1742,6 +1742,10 @@ pub fn check_task_claimability(ctx: &Ctx, task: &str, input: &CallerFilterInput,
         "generated_at": live.now_iso, "boundary": boundary, "task_id": row.id, "kind": row.kind, "availability": availability,
         "claimable": reservable && !needs_profile_override, "reservable_in_browser": reservable_in_browser, "needs_profile_override": needs_profile_override, "reasons": reasons,
     });
+    // Said before the claim: a private-lane claim locks the account into a batch (protocol 5.10).
+    if crate::private_lane::is_held(ctx, &row)? {
+        out["private_lane"] = true.into();
+    }
     if let Some(s) = retry_after {
         out["retry_after"] = js::num(s);
     }

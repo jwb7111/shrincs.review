@@ -103,3 +103,12 @@ reservations:
   ttl_seconds: 180
   max_active_per_person: 1
   max_per_person_per_hour: 15
+# Private lane (prototype): tasks pinned to these production libraries are answered with POST /leases/:id/answered,
+# which says only that the task was answered. Everything public about such a lease is fixed at its claim: a person claims
+# a batch within `claim_window_minutes`, claims nothing else while it is open, and all of it closes `hold_minutes` after
+# the first claim. Notes and pull request links are refused, and the second slot needs another model family, until a
+# maintainer releases the library.
+private_lane:
+  pin_keys: [ext-openssl-ecc, ext-boringssl-p521, ext-aws-lc-p521, ext-s2n-bignum-p521, ext-mbedtls-p521, ext-botan-p521, ext-libdecaf, ext-fiat-crypto, ext-wolfssl-p521, ext-ring-ecc, ext-rustcrypto-p521, ext-go-p521, ext-noble-curves-p521, ext-pyca-cryptography-p521, ext-bc-java-p521]
+  hold_minutes: 120
+  claim_window_minutes: 10

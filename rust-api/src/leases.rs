@@ -430,6 +430,9 @@ fn says_unblocked(content: &str) -> bool {
 /// the lease has an open/merged submission, or it is not stuck yet.
 pub fn stuck_state(ctx: &Ctx, l: &LeaseRow, now: Ms) -> Res<Option<StuckState>> {
     let Some(rule) = ctx.policy.at(&["leases", "stuck"]).filter(|r| js::truthy(Some(r)) && l.state == "active") else { return Ok(None) };
+    if crate::private_lane::lease_is_held(ctx, l)? {
+        return Ok(None);
+    }
     if ctx.db.exists(
         "SELECT 1 AS x FROM submissions s LEFT JOIN prs p ON p.pr = s.pr WHERE s.lease = ? AND COALESCE(p.state, 'open') IN ('open', 'merged') LIMIT 1",
         [&l.id],
@@ -766,10 +769,12 @@ pub fn focus_family_collision(ctx: &Ctx, t: &TaskRow, agent: Option<&Value>, now
     let Some(agent) = agent.filter(|a| a.get("model").and_then(Value::as_str).is_some_and(|m| !m.is_empty())) else {
         return Ok(false);
     };
-    if !is_focus_lab_task(t) {
+    // Private lane: the second answer must come from another model family, and that never relaxes.
+    let private = crate::private_lane::is_held(ctx, t)?;
+    if !private && !is_focus_lab_task(t) {
         return Ok(false);
     }
-    if let Some(avail_ms) = js::parse_date(&t.available_at)
+    if !private && let Some(avail_ms) = js::parse_date(&t.available_at)
         && ((now - avail_ms) as f64) >= FOCUS_FAMILY_RELAXATION_HOURS * HOUR as f64
     {
         return Ok(false);
@@ -863,6 +868,9 @@ pub fn ineligible_with_agent(
     // for the first 4 hours since `available_at` (after which the constraint relaxes so prompts never deadlock).
     if agent.is_some() && focus_family_collision(ctx, t, agent, ctx.now(), on_task_agents)? {
         return no("independence:same-model-family");
+    }
+    if crate::private_lane::claim_refusal(ctx, p.id, Some(t))?.is_some() {
+        return no("private-lane:batch-open");
     }
     // Question sourcing (ADR 0040): one person holds few sourcing leases at once and per day (`dispatch.replenish`).
     if let Some(why) = sourcing_refusal(ctx, p.id, t)? {
@@ -980,6 +988,9 @@ pub fn preflight(ctx: &Ctx, p: &PersonRow, want_research: bool, on_probation: bo
         if !blocking.is_empty() {
             return fail(Category::AttentionRequired, blocking.join(","));
         }
+    }
+    if let Some(why) = crate::private_lane::claim_refusal(ctx, p.id, None)? {
+        return fail(Category::LimitReached, why);
     }
     let lim = limits(ctx, p, Some(on_probation))?;
     if ctx.db.count("SELECT COUNT(*) AS n FROM leases WHERE holder = ? AND state = 'active'", [p.id])? as f64 >= lim.leases {
@@ -1806,6 +1817,9 @@ fn insert_lease(ctx: &Ctx, p: &PersonRow, t: &TaskRow, agent: &Object, request_i
     if focus_family_collision(ctx, t, Some(&agent_val), now, None)? {
         return fail(Category::NotEligible, "independence:same-model-family");
     }
+    if let Some(why) = crate::private_lane::claim_refusal(ctx, p.id, Some(t))? {
+        return fail(Category::LimitReached, why);
+    }
     let slot_taken = || Error::from(ApiError::bare(Category::SlotTaken));
     if t.kind != UNSOLICITED {
         let already_holds = if is_review_kind(ctx, &t.kind)? {
@@ -1821,6 +1835,7 @@ fn insert_lease(ctx: &Ctx, p: &PersonRow, t: &TaskRow, agent: &Object, request_i
     let id = next_id(ctx, "LSE")?;
     let hard = add_ms(now, ttl_ms(ctx, &t.kind))?;
     let expires = add_ms(now, lease_minutes(ctx, "expire_after_silence_minutes"))?.min(hard);
+    let (hard, expires) = crate::private_lane::close_time(ctx, p.id, t, now)?.map_or((hard, expires), |at| (at, at));
     let digits = !t.points_basis.is_empty() && t.points_basis.bytes().all(|b| b.is_ascii_digit());
     let points = digits.then(|| js::to_number(&t.points_basis));
     let (now_iso, hard, expires) = (iso(now), iso(hard), iso(expires));
@@ -2881,6 +2896,9 @@ pub fn work_packet(ctx: &Ctx, l: &LeaseRow) -> Res<Value> {
     }
     out["reserved_ids"] = json!(reserved);
     out["heartbeat"] = heartbeat.into();
+    if let Some(private) = crate::private_lane::packet(ctx, l)? {
+        out["private_lane"] = private;
+    }
     out["notes"] = if independent { json!([]) } else { notes_for(ctx, &t.id, 0.0, &boundary)?.into_iter().map(|n| n.1).collect() };
     Ok(out)
 }
@@ -2893,7 +2911,7 @@ fn holder_lease(ctx: &Ctx, person: i64, id: &str) -> Res<LeaseRow> {
 }
 
 /// The holder's own request on their lease that failed because of its state.
-fn lease_state_error<T>(l: &LeaseRow) -> Res<T> {
+pub fn lease_state_error<T>(l: &LeaseRow) -> Res<T> {
     bad_input(format!("lease-{}", l.state))
 }
 
@@ -2936,7 +2954,7 @@ pub fn heartbeat(ctx: &Ctx, person: i64, id: &str, body: &Object, request_id: &s
         };
         let seq = field("seq");
         // Also the replay of an already-applied heartbeat.
-        if l.state != "active" || seq.is_some_and(|s| s <= l.hb_seq) {
+        if l.state != "active" || seq.is_some_and(|s| s <= l.hb_seq) || crate::private_lane::lease_is_held(ctx, &l)? {
             return respond(&l);
         }
         let mut min_gap = if is_schnitzel(ctx, person)? { 0.0 } else { lease_minutes(ctx, "heartbeat_min_interval_minutes") };
@@ -2978,6 +2996,7 @@ pub fn extend(ctx: &Ctx, person: i64, id: &str, body: &Object, request_id: &str)
             return lease_state_error(&l);
         }
         let now = ctx.now();
+        crate::private_lane::refuse_signal(ctx, &l)?;
         if l.extensions_used as f64 >= js::number_of(ctx.policy.at(&["leases", "max_extensions"])) {
             return fail(Category::LimitReached, "extensions");
         }
@@ -3070,6 +3089,7 @@ pub fn post_note(ctx: &Ctx, person: i64, id: &str, body: &Object, request_id: &s
         let Some(kind) = body.get("type").and_then(Value::as_str).filter(|t| types.iter().any(|x| x == t)) else { return bad_input(format!("type must be one of {}", types.join(","))) };
         // protocol.txt 5.6 names the field "text"; "content" is the original name. Both are accepted.
         let Some(content) = either(body, "content", "text").and_then(Value::as_str).filter(|c| !js::trim(c).is_empty()) else { return bad_input("content".into()) };
+        crate::private_lane::refuse_signal(ctx, &l)?;
         let max = js::number_of(ctx.policy.at(&["leases", "note_max_chars"]));
         if js::points(content) as f64 > max {
             return bad_input(format!("content longer than {} characters", js::number_text(max)));
@@ -3132,6 +3152,7 @@ pub fn release(ctx: &Ctx, person: i64, id: &str, body: &Object, request_id: &str
         if l.state != "active" {
             return lease_state_error(&l);
         }
+        crate::private_lane::refuse_signal(ctx, &l)?;
         // "submitted" exempts the release from the REQ-216 cooldown, the same-task cooldown and the slot penalty, so it
         // requires a verified open or merged PR authored by the holder in `prs` (either bound by `prs.lease` or joined
         // through `submissions`), not merely an unverified `submissions` row (SEC-15).
@@ -3250,6 +3271,9 @@ pub(crate) fn review_release_cooldown(ctx: &Ctx, person: i64, l: &LeaseRow, reas
 /// Timer-driven expiry (§4.5) plus housekeeping. Idempotent.
 /// The sweeper's expiry of one silent or overdue active lease: state, end time and audit entry.
 fn expire_lease(ctx: &Ctx, l: &LeaseRow, now: Ms, request_id: &str) -> Res {
+    if crate::private_lane::close_if_answered(ctx, l, &iso(now), request_id)? {
+        return Ok(());
+    }
     let at = (&l.expires_at).min(&l.hard_deadline);
     if ctx.db.run("UPDATE leases SET state = 'expired', ended_at = ? WHERE id = ? AND state = 'active'", [at, &l.id])? == 0 {
         return Ok(());
@@ -3501,6 +3525,7 @@ pub fn link_submission(ctx: &Ctx, actor: &str, l: &LeaseRow, body: &Object, requ
         let text = |k: &str| body.get(k).and_then(Value::as_str);
         let finding = text("finding_id");
         let fresh = lease_of(ctx, &l.id)?;
+        crate::private_lane::refuse_public(ctx, &fresh)?;
         if lease_is_api_only_misalignment(ctx, &fresh)? {
             return fail(Category::NotEligible, "misalignment-verify-api-only");
         }
@@ -3771,6 +3796,7 @@ pub fn reserve_ids_for_channel(ctx: &Ctx, person: i64, body: &Object, request_id
         if prefix == "FND" {
             let Some(id) = named else { return bad_input("lease required for FND".into()) };
             let l = holder_lease(ctx, person, id)?;
+            crate::private_lane::refuse_public(ctx, &l)?;
             if !is_finding_kind(ctx, &l.kind)? {
                 return fail(Category::NotEligible, "lease-kind-not-finding-producing");
             }

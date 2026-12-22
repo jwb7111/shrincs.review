@@ -71,6 +71,7 @@ pub mod pr_reconcile;
 pub mod question_match;
 pub mod questions;
 pub mod prepared;
+pub mod private_lane;
 pub mod ratelimit;
 pub mod release;
 pub mod replenish;

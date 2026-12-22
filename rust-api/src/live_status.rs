@@ -378,7 +378,7 @@ fn stale_leases(ctx: &Ctx, now: Ms) -> Res<(Vec<Value>, i64)> {
             0
         } else if let Some(s) = &stuck {
             if s.blocked { 1 } else { 2 }
-        } else if heartbeat_age as f64 > stale_after {
+        } else if heartbeat_age as f64 > stale_after && !crate::private_lane::lease_is_held(ctx, &l)? {
             3
         } else if !submitted && due.is_some_and(|d| d - now <= EXPIRING_SOON) {
             4
